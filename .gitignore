@@ -15,3 +15,5 @@ README0.md
 # assets/*
 test_folder.py
 ig-*.py
+checkpoints/
+deps/

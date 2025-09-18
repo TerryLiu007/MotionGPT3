@@ -14,10 +14,21 @@ from motGPT.models.build_model import build_model
 from motGPT.config import parse_args
 from scipy.spatial.transform import Rotation as RRR
 import motGPT.render.matplot.plot_3d_global as plot_3d
-from motGPT.render.pyrender.hybrik_loc2rot import HybrIKJointsToRotmat
-from motGPT.render.pyrender.smpl_render import SMPLRender
 from transformers import WhisperProcessor, WhisperForConditionalGeneration
 import librosa
+
+# Try to import pyrender components, but handle gracefully if they fail
+try:
+    from motGPT.render.pyrender.hybrik_loc2rot import HybrIKJointsToRotmat
+    from motGPT.render.pyrender.smpl_render import SMPLRender
+    PYRENDER_AVAILABLE = True
+    print("✅ PyRender components loaded successfully")
+except ImportError as e:
+    print(f"⚠️ PyRender not available: {e}")
+    print("🔄 Will use fast rendering method only")
+    PYRENDER_AVAILABLE = False
+    HybrIKJointsToRotmat = None
+    SMPLRender = None
 
 os.environ['DISPLAY'] = ':0.0'
 # os.environ['PYOPENGL_PLATFORM'] = 'egl'
@@ -98,7 +109,7 @@ def render_motion(data, feats, method='fast'):
     output_mp4_path = os.path.join(output_dir, video_fname)
     np.save(output_npy_path, feats)
 
-    if method == 'slow':
+    if method == 'slow' and PYRENDER_AVAILABLE:
         if len(data.shape) == 4:
             data = data[0]
         data = data - data[0, 0]
@@ -129,8 +140,12 @@ def render_motion(data, feats, method='fast'):
         out_video = mp.ImageSequenceClip(vid, fps=model.fps)
         out_video.write_videofile(output_mp4_path,fps=model.fps)
         del render
+    
+    elif method == 'slow' and not PYRENDER_AVAILABLE:
+        print("⚠️ Slow rendering not available, falling back to fast method")
+        method = 'fast'
 
-    elif method == 'fast':
+    if method == 'fast':
         output_gif_path = output_mp4_path[:-4] + '.gif'
         if len(data.shape) == 3:
             data = data[None]
@@ -603,11 +618,19 @@ with gr.Blocks(css=customCSS) as demo:
                                     interactive=True,
                                     elem_id="task",
                                     value="t2m")
-            method = gr.Dropdown(["slow", "fast"],
+            # Set available methods based on pyrender availability
+            available_methods = ["fast"]
+            if PYRENDER_AVAILABLE:
+                available_methods = ["slow", "fast"]
+                default_method = "fast"
+            else:
+                default_method = "fast"
+            
+            method = gr.Dropdown(available_methods,
                                  label="Visulization method",
                                  interactive=True,
                                  elem_id="method",
-                                 value="fast")
+                                 value=default_method)
 
             language = gr.Dropdown(["English", "中文"],
                                    label="Speech language",
